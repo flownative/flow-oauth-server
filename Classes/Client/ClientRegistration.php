@@ -19,7 +19,6 @@ use Neos\Flow\Utility\Algorithms;
 class ClientRegistration
 {
     private const int MAXIMUM_REDIRECT_URIS = 10;
-    private const int MAXIMUM_NAME_LENGTH = 200;
 
     public function __construct(
         private readonly Connection $connection,
@@ -28,7 +27,7 @@ class ClientRegistration
 
     /**
      * @param array<mixed> $metadata
-     * @return array<string, mixed> the registration response
+     * @return array{client_id: string, client_id_issued_at: int, client_name: string, redirect_uris: list<string>, grant_types: list<string>, response_types: list<string>, token_endpoint_auth_method: string} the registration response
      * @throws InvalidClientMetadataException
      */
     public function register(array $metadata, string $registeredFrom): array
@@ -54,7 +53,10 @@ class ClientRegistration
             throw new InvalidClientMetadataException('invalid_client_metadata', 'Only the response type code is supported', 1795083654);
         }
         $name = $metadata['client_name'] ?? null;
-        $name = is_string($name) && trim($name) !== '' ? mb_substr(trim($name), 0, self::MAXIMUM_NAME_LENGTH) : RedirectUris::hostOf($acceptedRedirectUris[0]);
+        if (is_string($name) && ClientNames::containsHiddenCharacters($name)) {
+            throw new InvalidClientMetadataException('invalid_client_metadata', 'client_name must not contain control or format characters', 1796373081);
+        }
+        $name = ClientNames::shortened($name) ?? RedirectUris::hostOf($acceptedRedirectUris[0]);
 
         $clientIdentifier = Algorithms::generateUUID();
         $issuedAt = time();

@@ -26,7 +26,6 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
 class ClientMetadataDocuments
 {
     private const int MAXIMUM_REDIRECT_URIS = 10;
-    private const int MAXIMUM_NAME_LENGTH = 200;
 
     private readonly HttpClientInterface $httpClient;
 
@@ -127,7 +126,10 @@ class ClientMetadataDocuments
             return $this->refused($clientIdentifier, 'it asks for client authentication');
         }
         $name = $document['client_name'] ?? null;
-        $name = is_string($name) && trim($name) !== '' ? mb_substr(trim($name), 0, self::MAXIMUM_NAME_LENGTH) : RedirectUris::hostOf($clientIdentifier);
+        if (is_string($name) && ClientNames::containsHiddenCharacters($name)) {
+            return $this->refused($clientIdentifier, 'its client_name contains control or format characters');
+        }
+        $name = ClientNames::shortened($name) ?? RedirectUris::hostOf($clientIdentifier);
 
         return new FetchedClientMetadataDocument(
             new Client($clientIdentifier, $name, $acceptedRedirectUris),

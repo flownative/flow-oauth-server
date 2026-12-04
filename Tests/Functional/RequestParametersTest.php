@@ -17,6 +17,8 @@ class RequestParametersTest extends AuthorizationServerTestCase
         yield 'a NUL byte in the state' => [['state' => "a\0b"]];
         yield 'a state that is no UTF-8' => [['state' => "a\xffb"]];
         yield 'a control character in the scope' => [['scope' => "mcp\x1b"]];
+        yield 'a format character in the state' => [['state' => "a\u{202E}b"]];
+        yield 'a paragraph separator in the state' => [['state' => "a\u{2029}b"]];
         yield 'a long state' => [['state' => str_repeat('A', 1025)]];
         yield 'a long redirect URI' => [['redirect_uri' => self::REDIRECT_URI . '?' . str_repeat('a', 2048)]];
         yield 'a NUL byte in the client_id' => [['client_id' => "a\0b"]];
@@ -84,10 +86,21 @@ class RequestParametersTest extends AuthorizationServerTestCase
         self::assertSame('invalid_request', self::json($response)['error']);
     }
 
-    #[Test]
-    public function aRegistrationWithAControlCharacterIsRefused(): void
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function namesWithHiddenCharacters(): iterable
     {
-        $response = $this->send('POST', '/oauth/register', '{"client_name":"a\u0000b","redirect_uris":["https://client.test/callback"]}', ['Content-Type' => 'application/json']);
+        yield 'a NUL byte' => ['a\u0000b'];
+        yield 'a right-to-left override' => ['a\u202eb'];
+        yield 'a zero-width space' => ['a\u200bb'];
+    }
+
+    #[Test]
+    #[DataProvider('namesWithHiddenCharacters')]
+    public function aRegistrationWithAControlOrFormatCharacterIsRefused(string $name): void
+    {
+        $response = $this->send('POST', '/oauth/register', '{"client_name":"' . $name . '","redirect_uris":["https://client.test/callback"]}', ['Content-Type' => 'application/json']);
 
         self::assertSame(400, $response->getStatusCode());
         self::assertSame('invalid_client_metadata', self::json($response)['error']);

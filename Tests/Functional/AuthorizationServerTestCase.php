@@ -156,9 +156,9 @@ abstract class AuthorizationServerTestCase extends FunctionalTestCase
     /**
      * @param list<string> $redirectUris
      */
-    protected function registerClient(array $redirectUris = [self::REDIRECT_URI]): string
+    protected function registerClient(array $redirectUris = [self::REDIRECT_URI], string $name = 'Test client'): string
     {
-        $response = $this->send('POST', '/oauth/register', json_encode(['client_name' => 'Test client', 'redirect_uris' => $redirectUris], JSON_THROW_ON_ERROR), ['Content-Type' => 'application/json']);
+        $response = $this->send('POST', '/oauth/register', json_encode(['client_name' => $name, 'redirect_uris' => $redirectUris], JSON_THROW_ON_ERROR), ['Content-Type' => 'application/json']);
         self::assertSame(201, $response->getStatusCode(), (string)$response->getBody());
         $clientIdentifier = self::json($response)['client_id'] ?? null;
         self::assertIsString($clientIdentifier);
