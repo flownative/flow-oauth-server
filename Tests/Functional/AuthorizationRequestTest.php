@@ -8,6 +8,7 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception as DbalException;
 use Flownative\OAuth2\Server\AuthorizationRequests;
+use Flownative\OAuth2\Server\Client\ClientNames;
 use Flownative\OAuth2\Server\DatabasePlatform;
 use Flownative\OAuth2\Server\Issuer;
 use Flownative\OAuth2\Server\League\AuthorizationCodes;
@@ -189,13 +190,13 @@ class AuthorizationRequestTest extends AuthorizationServerTestCase
     #[Test]
     public function aBodyArrivingInPiecesIsReadWholeUpToItsLimit(): void
     {
-        $metadata = json_encode(['client_name' => str_repeat('n', 150), 'redirect_uris' => [self::REDIRECT_URI]], JSON_THROW_ON_ERROR);
+        $metadata = json_encode(['client_name' => str_repeat('n', ClientNames::MAXIMUM_LENGTH), 'redirect_uris' => [self::REDIRECT_URI]], JSON_THROW_ON_ERROR);
         $whole = $this->send('POST', '/oauth/register', self::inPieces($metadata), ['Content-Type' => 'application/json']);
         $tooLarge = $this->send('POST', '/oauth/register', self::inPieces(str_repeat(' ', 16384) . $metadata), ['Content-Type' => 'application/json']);
         $tooLargeForm = $this->send('POST', '/oauth/token', self::inPieces('grant_type=authorization_code&padding=' . str_repeat('x', 16384)), ['Content-Type' => 'application/x-www-form-urlencoded']);
 
         self::assertSame(201, $whole->getStatusCode(), (string)$whole->getBody());
-        self::assertSame(str_repeat('n', 150), self::json($whole)['client_name']);
+        self::assertSame(str_repeat('n', ClientNames::MAXIMUM_LENGTH), self::json($whole)['client_name']);
         self::assertSame(413, $tooLarge->getStatusCode());
         self::assertSame(413, $tooLargeForm->getStatusCode());
     }

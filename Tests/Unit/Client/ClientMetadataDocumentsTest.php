@@ -6,6 +6,7 @@ namespace Flownative\OAuth2\Server\Tests\Unit\Client;
 
 use Closure;
 use Flownative\OAuth2\Server\Client\ClientMetadataDocuments;
+use Flownative\OAuth2\Server\Client\ClientNames;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -37,6 +38,21 @@ class ClientMetadataDocumentsTest extends TestCase
         self::assertNotNull($fetched);
         self::assertSame(86400, $fetched->cacheLifetime);
         self::assertSame('client.test', $fetched->client->name, 'without a name the host stands in');
+    }
+
+    #[Test]
+    public function aLongNameIsCut(): void
+    {
+        $fetched = $this->documentsAnswering(['client_id' => self::CLIENT_ID, 'client_name' => str_repeat('n', 500), 'redirect_uris' => ['https://client.test/callback']])->fetch(self::CLIENT_ID);
+
+        self::assertNotNull($fetched);
+        self::assertSame(str_repeat('n', ClientNames::MAXIMUM_LENGTH), $fetched->client->name);
+    }
+
+    #[Test]
+    public function aDocumentWithAFormatCharacterInItsNameIsRefused(): void
+    {
+        self::assertNull($this->documentsAnswering(['client_id' => self::CLIENT_ID, 'client_name' => "Assistant \u{202E}tneilc", 'redirect_uris' => ['https://client.test/callback']])->fetch(self::CLIENT_ID));
     }
 
     #[Test]

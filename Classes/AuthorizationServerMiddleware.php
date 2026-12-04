@@ -7,6 +7,7 @@ namespace Flownative\OAuth2\Server;
 use Doctrine\DBAL\Connection;
 use Flownative\OAuth2\Server\Client\ClientRegistration;
 use Flownative\OAuth2\Server\Client\InvalidClientMetadataException;
+use Flownative\OAuth2\Server\Client\RedirectUris;
 use Flownative\OAuth2\Server\League\AuthorizationServerFactory;
 use Flownative\OAuth2\Server\League\DbalClientRepository;
 use Flownative\OAuth2\Server\League\ReusedCredentialException;
@@ -168,15 +169,23 @@ class AuthorizationServerMiddleware implements MiddlewareInterface
             return self::json(400, ['error' => 'invalid_client_metadata', 'error_description' => 'The body is no JSON object']);
         }
         if (self::containsControlCharacters($metadata)) {
-            return self::json(400, ['error' => 'invalid_client_metadata', 'error_description' => 'The metadata contains control characters']);
+            return self::json(400, ['error' => 'invalid_client_metadata', 'error_description' => 'The metadata contains control or format characters']);
         }
         $clientIpAddress = $request->getAttribute(ServerRequestAttributes::CLIENT_IP);
         $registeredFrom = is_string($clientIpAddress) ? $clientIpAddress : '';
         try {
-            return self::json(201, $this->clientRegistration->register($metadata, $registeredFrom));
+            $registration = $this->clientRegistration->register($metadata, $registeredFrom);
         } catch (InvalidClientMetadataException $exception) {
             return self::json(400, ['error' => $exception->error, 'error_description' => $exception->getMessage()]);
         }
+        $this->logger?->info(sprintf(
+            'OAuth client %s registered as %s, redirecting to %s (from %s)',
+            $registration['client_id'],
+            json_encode($registration['client_name'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            implode(', ', array_unique(array_map(RedirectUris::hostOf(...), $registration['redirect_uris']))),
+            $registeredFrom !== '' ? $registeredFrom : '-',
+        ), LogEnvironment::fromMethodName(__METHOD__));
+        return self::json(201, $registration);
     }
 
     private function revoke(ServerRequestInterface $request, Issuer $issuer): ResponseInterface
@@ -286,7 +295,7 @@ class AuthorizationServerMiddleware implements MiddlewareInterface
         foreach ($parameters as $name => $value) {
             $name = (string)$name;
             if (strlen($name) > 64 || self::containsControlCharacters($name)) {
-                return 'A parameter name is too long, no UTF-8 or contains control characters';
+                return 'A parameter name is too long, no UTF-8 or contains control or format characters';
             }
             $maximumBytes = $name === 'state' ? self::MAXIMUM_STATE_BYTES : self::MAXIMUM_PARAMETER_BYTES;
             if (!is_string($value)) {
@@ -296,7 +305,7 @@ class AuthorizationServerMiddleware implements MiddlewareInterface
                 return sprintf('The parameter %s is longer than %d bytes', $name, $maximumBytes);
             }
             if (self::containsControlCharacters($value)) {
-                return sprintf('The parameter %s is no UTF-8 or contains control characters', $name);
+                return sprintf('The parameter %s is no UTF-8 or contains control or format characters', $name);
             }
         }
         return null;
@@ -315,7 +324,7 @@ class AuthorizationServerMiddleware implements MiddlewareInterface
             }
             return false;
         }
-        return is_string($value) && (!mb_check_encoding($value, 'UTF-8') || preg_match('/\p{Cc}/u', $value) === 1);
+        return is_string($value) && (!mb_check_encoding($value, 'UTF-8') || preg_match('/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u', $value) === 1);
     }
 
     /**

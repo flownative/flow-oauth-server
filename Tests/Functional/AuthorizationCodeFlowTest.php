@@ -178,26 +178,24 @@ class AuthorizationCodeFlowTest extends AuthorizationServerTestCase
     {
         $clientIdentifier = $this->registerClient();
         $code = $this->codeFor($clientIdentifier);
-        $recorder = new class () extends AbstractLogger {
-            public string $lines = '';
+        $lines = $this->loggedWhile(fn () => $this->exchange($clientIdentifier, $code, str_repeat('x', 60)));
 
-            public function log($level, string|Stringable $message, array $context = []): void
-            {
-                $this->lines .= (is_string($level) ? $level : '?') . ': ' . $message . "\n";
-            }
-        };
-        $logger = $this->objectManager->get(LoggerInterface::class);
-        $this->objectManager->setInstance(LoggerInterface::class, $recorder);
-        try {
-            $this->exchange($clientIdentifier, $code, str_repeat('x', 60));
-        } finally {
-            $this->objectManager->setInstance(LoggerInterface::class, $logger);
-        }
+        self::assertStringContainsString('info: OAuth request refused: POST /oauth/token 400 invalid_grant: ', $lines);
+        self::assertStringContainsString(sprintf('(client %s, from %s)', $clientIdentifier, self::CLIENT_IP_ADDRESS), $lines);
+        self::assertStringNotContainsString($code, $lines);
+        self::assertStringNotContainsString(str_repeat('x', 60), $lines);
+    }
 
-        self::assertStringContainsString('info: OAuth request refused: POST /oauth/token 400 invalid_grant: ', $recorder->lines);
-        self::assertStringContainsString(sprintf('(client %s, from %s)', $clientIdentifier, self::CLIENT_IP_ADDRESS), $recorder->lines);
-        self::assertStringNotContainsString($code, $recorder->lines);
-        self::assertStringNotContainsString(str_repeat('x', 60), $recorder->lines);
+    #[Test]
+    public function aRegistrationIsLoggedWithTheNameAndTheRedirectHosts(): void
+    {
+        $clientIdentifier = '';
+        $lines = $this->loggedWhile(function () use (&$clientIdentifier): void {
+            $clientIdentifier = $this->registerClient([self::REDIRECT_URI, 'http://127.0.0.1/callback?secret=x'], 'Test", redirecting to elsewhere.test');
+        });
+
+        self::assertStringContainsString(sprintf('info: OAuth client %s registered as "Test\\", redirecting to elsewhere.test", redirecting to client.test, 127.0.0.1 (from %s)', $clientIdentifier, self::CLIENT_IP_ADDRESS), $lines);
+        self::assertStringNotContainsString('secret=x', $lines);
     }
 
     #[Test]
@@ -262,6 +260,29 @@ class AuthorizationCodeFlowTest extends AuthorizationServerTestCase
         $this->objectManager->get(Connection::class)->executeStatement('UPDATE flownative_oauth2_server_access_token SET expires_at = ' . $this->secondsBefore($this->databasePlatform()->now(), 1));
 
         self::assertNull($this->objectManager->get(AccessTokenValidator::class)->validate($tokens['access_token'], $this->issuer()));
+    }
+
+    /**
+     * @return string the lines logged while the action ran, each prefixed with its level
+     */
+    private function loggedWhile(callable $action): string
+    {
+        $recorder = new class () extends AbstractLogger {
+            public string $lines = '';
+
+            public function log($level, string|Stringable $message, array $context = []): void
+            {
+                $this->lines .= (is_string($level) ? $level : '?') . ': ' . $message . "\n";
+            }
+        };
+        $logger = $this->objectManager->get(LoggerInterface::class);
+        $this->objectManager->setInstance(LoggerInterface::class, $recorder);
+        try {
+            $action();
+        } finally {
+            $this->objectManager->setInstance(LoggerInterface::class, $logger);
+        }
+        return $recorder->lines;
     }
 
     private function backdateSpentRefreshTokens(): void

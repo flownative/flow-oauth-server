@@ -242,7 +242,15 @@ Clients without a metadata document can register at the registration
 endpoint. Only public clients are registered
 (`token_endpoint_auth_method` must be `none`). A registered client which
 gets no grant within `registration.unusedClientLifetime` is removed by
-the garbage collection.
+the garbage collection. Each registration is logged at info level with
+the client identifier, its name, the hosts of its redirect URIs and the
+address it came from.
+
+The name a client gives itself, in a registration or a metadata
+document, is shown to the user asked for consent. It is cut to 80
+characters, and a name with control or format characters, such as
+bidi overrides or zero-width spaces, or with line or paragraph separators,
+is refused.
 
 Redirect URIs match on their parsed parts. A loopback redirect URI
 matches on any port, because a native client listens on a port of its
